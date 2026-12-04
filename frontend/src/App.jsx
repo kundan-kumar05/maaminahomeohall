@@ -7,6 +7,7 @@ import Footer from './components/Footer';
 import ScrollToTop from './components/ScrollToTop';
 import LoadingScreen from './components/LoadingScreen';
 import ContactModal from './components/ContactModal';
+import ClinicChatbot from './components/ClinicChatbot';
 
 // Sections
 import Hero from './sections/Hero';
@@ -63,6 +64,7 @@ function App() {
       <Footer onBookAppointment={openModal} />
       <ScrollToTop />
       <WhatsAppFloat />
+      <ClinicChatbot />
       <ContactModal isOpen={modalOpen} onClose={closeModal} />
     </>
   );

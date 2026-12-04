@@ -2,8 +2,8 @@
 
 .react-whatsapp-float {
   position: fixed;
-  bottom: 90px; /* Offset to stack nicely above scroll-to-top or separate from it */
-  right: 24px;
+  bottom: 96px; /* Stacked cleanly above AI Chatbot launcher */
+  right: 26px;
   z-index: 998;
   display: flex;
   align-items: center;
@@ -13,7 +13,7 @@
 
 @media (max-width: 768px) {
   .react-whatsapp-float {
-    bottom: 80px;
+    bottom: 84px;
     right: 16px;
   }
 }

@@ -17,6 +17,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Local session fallback store
+backend/data/
+
 # OS Files
 .DS_Store
 Thumbs.db
