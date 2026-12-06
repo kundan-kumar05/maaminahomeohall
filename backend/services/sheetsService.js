@@ -7,6 +7,8 @@ const PLACEHOLDER_VALUES = new Set([
   'REPLACE_ME',
 ]);
 
+const VALID_STATUSES = new Set(['Pending', 'Confirmed', 'Rejected', 'Rescheduled']);
+
 class SheetsServiceError extends Error {
   constructor(message, { status = 502, code = 'SHEETS_ERROR' } = {}) {
     super(message);
@@ -65,7 +67,22 @@ function generateBookingId(date = new Date()) {
   return `MMH-${map.year}${map.month}${map.day}-${suffix}`;
 }
 
-async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
+function normalizeAppointmentRecord(raw = {}) {
+  const statusRaw = String(raw.status || 'Pending').trim();
+  const status = VALID_STATUSES.has(statusRaw) ? statusRaw : 'Pending';
+  return {
+    bookingId: String(raw.bookingId || '').trim(),
+    bookingDate: String(raw.bookingDate || '').trim(),
+    patientName: String(raw.patientName || '').trim(),
+    phoneNumber: String(raw.phoneNumber || '').trim(),
+    appointmentDate: String(raw.appointmentDate || raw.preferredDate || '').trim(),
+    preferredTime: String(raw.preferredTime || '').trim(),
+    status,
+    source: String(raw.source || 'Website AI Chatbot').trim() || 'Website AI Chatbot',
+  };
+}
+
+async function postToAppsScript(bodyWithoutSecrets, fetchImpl = fetch) {
   const { scriptUrl, sharedSecret, spreadsheetId, sheetName } = getSheetsConfig();
 
   if (!scriptUrl || !sharedSecret) {
@@ -92,22 +109,12 @@ async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
     });
   }
 
-  const bookingId = generateBookingId();
-  const bookingDate = formatIstDateTime();
-
   const payload = {
     secret: sharedSecret,
     sharedSecret,
     spreadsheetId,
     sheetName,
-    bookingId,
-    bookingDate,
-    patientName: appointment.patientName,
-    phoneNumber: appointment.phoneNumber,
-    preferredDate: appointment.preferredDate,
-    preferredTime: appointment.preferredTime,
-    status: 'Pending',
-    source: 'Website AI Chatbot',
+    ...bodyWithoutSecrets,
   };
 
   let response;
@@ -135,7 +142,7 @@ async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
   const rawText = await response.text();
   if (!response.ok) {
     throw new SheetsServiceError(
-      'Appointment request could not be saved right now. Please try again or call +91 9135363590.',
+      'Google Apps Script request failed. Please try again or call +91 9135363590.',
       { status: 502, code: 'SHEETS_HTTP_ERROR' }
     );
   }
@@ -166,31 +173,158 @@ async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
     String(data.status || '').toLowerCase() === 'error' ||
     data.error
   ) {
-    const unauthorized = String(data?.message || data?.error || '')
-      .toLowerCase()
-      .includes('secret') ||
-      String(data?.message || data?.error || '').toLowerCase().includes('unauthorized');
+    const scriptReason = String(data?.message || data?.error || 'Unknown rejection');
+    const lowerReason = scriptReason.toLowerCase();
+    console.error(`❌  Google Apps Script rejected request: ${scriptReason}`);
+
+    if (lowerReason.includes('secret') || lowerReason.includes('unauthorized')) {
+      throw new SheetsServiceError(
+        'Appointment service authentication failed. Verify GOOGLE_SHEETS_SHARED_SECRET matches Apps Script Script Properties, or call +91 9135363590.',
+        { status: 502, code: 'SHEETS_AUTH_ERROR' }
+      );
+    }
+
+    if (lowerReason.includes('not found') && lowerReason.includes('booking id')) {
+      throw new SheetsServiceError('Appointment Booking ID was not found in Google Sheets.', {
+        status: 404,
+        code: 'BOOKING_NOT_FOUND',
+      });
+    }
+
+    if (
+      bodyWithoutSecrets.action &&
+      bodyWithoutSecrets.action !== 'create' &&
+      lowerReason.includes('all appointment details are required')
+    ) {
+      throw new SheetsServiceError(
+        'Deployed Google Apps Script needs to be updated with backend/google-apps-script/Code.gs to support admin actions and status lookups.',
+        { status: 502, code: 'SHEETS_SCRIPT_OUTDATED' }
+      );
+    }
 
     throw new SheetsServiceError(
-      unauthorized
-        ? 'Appointment service authentication failed. Please contact the clinic at +91 9135363590.'
-        : 'Failed to save appointment request. Please try again or call +91 9135363590.',
-      { status: unauthorized ? 502 : 502, code: unauthorized ? 'SHEETS_AUTH_ERROR' : 'SHEETS_REJECTED' }
+      `Could not complete Google Sheets request (${scriptReason}).`,
+      { status: 502, code: 'SHEETS_REJECTED' }
     );
   }
 
+  return data;
+}
+
+async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
+  const bookingId = generateBookingId();
+  const bookingDate = formatIstDateTime();
+
+  const data = await postToAppsScript(
+    {
+      action: 'create',
+      bookingId,
+      bookingDate,
+      patientName: appointment.patientName,
+      phoneNumber: appointment.phoneNumber,
+      appointmentDate: appointment.preferredDate,
+      preferredDate: appointment.preferredDate,
+      preferredTime: appointment.preferredTime,
+      status: 'Pending',
+      source: 'Website AI Chatbot',
+    },
+    fetchImpl
+  );
+
   return {
-    bookingId: typeof data.bookingId === 'string' && data.bookingId.trim() ? data.bookingId.trim() : bookingId,
-    bookingDate: typeof data.bookingDate === 'string' && data.bookingDate.trim() ? data.bookingDate.trim() : bookingDate,
+    bookingId:
+      typeof data.bookingId === 'string' && data.bookingId.trim()
+        ? data.bookingId.trim()
+        : bookingId,
+    bookingDate:
+      typeof data.bookingDate === 'string' && data.bookingDate.trim()
+        ? data.bookingDate.trim()
+        : bookingDate,
     status: 'Pending',
     source: 'Website AI Chatbot',
   };
 }
 
+async function listAppointmentsFromSheets(fetchImpl = fetch) {
+  const data = await postToAppsScript({ action: 'list' }, fetchImpl);
+  const rows = Array.isArray(data.appointments) ? data.appointments : [];
+  return rows.map(normalizeAppointmentRecord).filter((r) => Boolean(r.bookingId));
+}
+
+async function getAppointmentByBookingId(bookingId, fetchImpl = fetch) {
+  const cleanId = String(bookingId || '').trim().toUpperCase();
+  if (!cleanId) {
+    throw new SheetsServiceError('Booking ID is required.', {
+      status: 400,
+      code: 'INVALID_BOOKING_ID',
+    });
+  }
+
+  const data = await postToAppsScript(
+    { action: 'getByBookingId', bookingId: cleanId },
+    fetchImpl
+  );
+
+  if (!data.appointment) {
+    throw new SheetsServiceError('Appointment Booking ID was not found in Google Sheets.', {
+      status: 404,
+      code: 'BOOKING_NOT_FOUND',
+    });
+  }
+
+  return normalizeAppointmentRecord(data.appointment);
+}
+
+async function updateAppointmentInSheets(
+  { bookingId, status, appointmentDate = '', preferredTime = '' },
+  fetchImpl = fetch
+) {
+  const cleanId = String(bookingId || '').trim().toUpperCase();
+  if (!cleanId) {
+    throw new SheetsServiceError('Booking ID is required.', {
+      status: 400,
+      code: 'INVALID_BOOKING_ID',
+    });
+  }
+  if (!VALID_STATUSES.has(status)) {
+    throw new SheetsServiceError('Invalid appointment status.', {
+      status: 400,
+      code: 'INVALID_STATUS',
+    });
+  }
+
+  const data = await postToAppsScript(
+    {
+      action: 'updateStatus',
+      bookingId: cleanId,
+      status,
+      appointmentDate: String(appointmentDate || '').trim(),
+      preferredTime: String(preferredTime || '').trim(),
+    },
+    fetchImpl
+  );
+
+  if (!data.appointment) {
+    return normalizeAppointmentRecord({
+      bookingId: cleanId,
+      status,
+      appointmentDate,
+      preferredTime,
+    });
+  }
+
+  return normalizeAppointmentRecord(data.appointment);
+}
+
 module.exports = {
+  VALID_STATUSES,
   SheetsServiceError,
   isSheetsConfigured,
   submitAppointmentToSheets,
+  listAppointmentsFromSheets,
+  getAppointmentByBookingId,
+  updateAppointmentInSheets,
   generateBookingId,
   formatIstDateTime,
+  normalizeAppointmentRecord,
 };

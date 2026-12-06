@@ -34,11 +34,11 @@ function getModelCandidates() {
   const preferred = (process.env.GEMINI_MODEL || '').trim();
   const defaults = [
     'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-3.5-flash',
+    'gemini-3.6-flash',
     'gemini-3.8-flash',
     'gemini-3.7-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash',
-    'gemini-3.1-flash-lite',
   ];
   return [...new Set([preferred, ...defaults].filter(Boolean))];
 }
@@ -117,10 +117,24 @@ function isRetryableModelError(err) {
   return (
     status === 404 ||
     status === 503 ||
+    err?.code === 'GEMINI_ATTEMPT_TIMEOUT' ||
     (msg.includes('model') && msg.includes('not found')) ||
     msg.includes('high demand') ||
-    msg.includes('unavailable')
+    msg.includes('unavailable') ||
+    msg.includes('timed out')
   );
+}
+
+function withAttemptTimeout(promise, ms = 10000) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`Gemini model attempt timed out after ${ms}ms`);
+      err.code = 'GEMINI_ATTEMPT_TIMEOUT';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
 function formatContents(history, message) {
@@ -174,19 +188,28 @@ async function generateClinicReply({ message, history = [] }, clientFactory = nu
 
   let lastError = null;
   let lastModel = '';
+  const startedAt = Date.now();
+  const maxTotalMs = 28000;
+
   for (const model of models) {
+    if (Date.now() - startedAt > maxTotalMs) {
+      break;
+    }
     lastModel = model;
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: {
-          systemInstruction,
-          temperature: 0.4,
-          maxOutputTokens: 550,
-          responseMimeType: 'application/json',
-        },
-      });
+      const response = await withAttemptTimeout(
+        ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction,
+            temperature: 0.4,
+            maxOutputTokens: 550,
+            responseMimeType: 'application/json',
+          },
+        }),
+        10000
+      );
 
       const parsed = parseStructuredReply(response?.text);
       return {
@@ -198,7 +221,7 @@ async function generateClinicReply({ message, history = [] }, clientFactory = nu
       lastError = err;
       if (isRetryableModelError(err)) {
         console.warn(
-          `⚠️   Gemini model "${model}" unavailable [status=${err?.status || 'unknown'}], trying fallback if any...`
+          `⚠️   Gemini model "${model}" unavailable [status=${err?.status || err?.code || 'unknown'}], trying fallback if any...`
         );
         continue;
       }

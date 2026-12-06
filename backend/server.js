@@ -5,8 +5,10 @@ const cors = require('cors');
 const contactRoutes = require('./routes/contact');
 const chatRoutes = require('./routes/chat');
 const appointmentRoutes = require('./routes/appointments');
+const adminRoutes = require('./routes/admin');
 const { isGeminiConfigured } = require('./services/geminiService');
 const { isSheetsConfigured } = require('./services/sheetsService');
+const { isAdminConfigured } = require('./middleware/adminAuth');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -50,6 +52,7 @@ app.use(express.json({ limit: '32kb' }));
 app.use('/api/contact', contactRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/appointments', appointmentRoutes);
+app.use('/api/admin', adminRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -57,6 +60,7 @@ app.get('/api/health', (req, res) => {
     message: 'Maa Mina Homeo Hall API is running.',
     geminiConfigured: isGeminiConfigured(),
     sheetsConfigured: isSheetsConfigured(),
+    adminConfigured: isAdminConfigured(),
     model: (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim(),
   });
 });

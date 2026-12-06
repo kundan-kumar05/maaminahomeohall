@@ -188,6 +188,38 @@ test('geminiService falls back to next model when primary model returns 503', as
   }
 });
 
+test('geminiService falls back when primary model attempt times out', async () => {
+  const prev = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key-present';
+  const attempted = [];
+
+  try {
+    const result = await generateClinicReply(
+      { message: 'Hi' },
+      () => ({
+        models: {
+          generateContent: async ({ model }) => {
+            attempted.push(model);
+            if (attempted.length === 1) {
+              const e = new Error('Gemini model attempt timed out after 10000ms');
+              e.code = 'GEMINI_ATTEMPT_TIMEOUT';
+              throw e;
+            }
+            return {
+              text: JSON.stringify({ reply: 'Namaste from fallback!', intent: 'general' }),
+            };
+          },
+        },
+      })
+    );
+
+    assert.equal(attempted.length, 2);
+    assert.equal(result.reply, 'Namaste from fallback!');
+  } finally {
+    process.env.GEMINI_API_KEY = prev;
+  }
+});
+
 test('validateAppointmentPayload enforces consent, confirmation, phone, and future date', () => {
   const futureDate = getFutureIsoDate(3);
 
@@ -304,6 +336,7 @@ test('sheetsService sends expected payload and handles failures safely', async (
 
     assert.equal(sentBody.secret, 'top-secret-test');
     assert.equal(sentBody.sheetName, 'Appointments');
+    assert.equal(sentBody.appointmentDate, sentBody.preferredDate);
     assert.equal(sentBody.status, 'Pending');
     assert.equal(sentBody.source, 'Website AI Chatbot');
     assert.match(okResult.bookingId, /^MMH-\d{8}-[A-F0-9]{4}$/);

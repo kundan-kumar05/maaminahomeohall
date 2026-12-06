@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 
 // Components
@@ -21,7 +22,10 @@ import Testimonials from './sections/Testimonials';
 import Contact from './sections/Contact';
 import WhatsAppFloat from './components/WhatsAppFloat';
 
-function App() {
+// Pages
+import AdminDashboard from './pages/AdminDashboard';
+
+function HomePage() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -67,6 +71,16 @@ function App() {
       <ClinicChatbot />
       <ContactModal isOpen={modalOpen} onClose={closeModal} />
     </>
+  );
+}
+
+function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/admin" element={<AdminDashboard />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
 

@@ -1,6 +1,11 @@
 const crypto = require('crypto');
 const { generateClinicReply, GeminiServiceError } = require('./geminiService');
-const { submitAppointmentToSheets, SheetsServiceError, isSheetsConfigured } = require('./sheetsService');
+const {
+  submitAppointmentToSheets,
+  getAppointmentByBookingId,
+  SheetsServiceError,
+  isSheetsConfigured,
+} = require('./sheetsService');
 const { DuplicateGuard } = require('../middleware/security');
 
 const STATES = Object.freeze({
@@ -539,14 +544,67 @@ class AppointmentStateMachine {
     sessionStore,
     geminiCaller = generateClinicReply,
     sheetsCaller = submitAppointmentToSheets,
+    bookingLookupCaller = getAppointmentByBookingId,
     sheetsConfiguredCheck = isSheetsConfigured,
     duplicateGuard = new DuplicateGuard(15 * 60 * 1000),
   }) {
     this.sessionStore = sessionStore;
     this.geminiCaller = geminiCaller;
     this.sheetsCaller = sheetsCaller;
+    this.bookingLookupCaller = bookingLookupCaller;
     this.sheetsConfiguredCheck = sheetsConfiguredCheck;
     this.duplicateGuard = duplicateGuard;
+  }
+
+  extractBookingIdReference(text) {
+    const match = String(text || '').match(/\b(MMH-[A-Z0-9-]{4,24})\b/i);
+    return match ? match[1].toUpperCase() : null;
+  }
+
+  isStatusLookupIntent(text) {
+    const s = String(text || '').trim().toLowerCase();
+    return /\b(status|update|track|check)\b.*\b(appointment|booking|request|ref|reference|id)\b|\b(appointment|booking)\s+(status|update)\b/i.test(
+      s
+    );
+  }
+
+  formatBookingStatusReply(appt, isHi = false) {
+    const details =
+      `\n\nBooking ID: ${appt.bookingId}` +
+      (appt.patientName ? `\nPatient Name: ${appt.patientName}` : '') +
+      (appt.appointmentDate ? `\nAppointment Date: ${appt.appointmentDate}` : '') +
+      (appt.preferredTime ? `\nPreferred Time: ${appt.preferredTime}` : '') +
+      `\nStatus: ${appt.status}`;
+
+    switch (appt.status) {
+      case 'Confirmed':
+        return (
+          (isHi
+            ? 'आपकी अपॉइंटमेंट कन्फर्म हो चुकी है। (Your appointment has been confirmed.)'
+            : 'Your appointment has been confirmed.') + details
+        );
+      case 'Rejected':
+        return (
+          (isHi
+            ? 'हमारा क्लिनिक आपकी अनुरोधित अपॉइंटमेंट की पुष्टि नहीं कर सका। कृपया हमसे +91 9135363590 पर संपर्क करें। (Our clinic could not confirm your requested appointment. Please contact us.)'
+            : 'Our clinic could not confirm your requested appointment. Please contact us at +91 9135363590.') +
+          details
+        );
+      case 'Rescheduled':
+        return (
+          (isHi
+            ? `आपकी अपॉइंटमेंट नई तारीख (${appt.appointmentDate}) और समय (${appt.preferredTime}) पर पुनर्निर्धारित (Reschedule) की गई है। (Your appointment has been rescheduled to the updated date and time.)`
+            : `Your appointment has been rescheduled to the updated date and time (${appt.appointmentDate} at ${appt.preferredTime}).`) +
+          details
+        );
+      case 'Pending':
+      default:
+        return (
+          (isHi
+            ? 'आपका अपॉइंटमेंट अनुरोध क्लिनिक की पुष्टि की प्रतीक्षा में है। (Your appointment request is awaiting confirmation from our clinic.)'
+            : 'Your appointment request is awaiting confirmation from our clinic.') + details
+        );
+    }
   }
 
   recordTurn(session, userText, replyText, variant = null) {
@@ -933,7 +991,48 @@ class AppointmentStateMachine {
         return this.formatResponse(session, reply, variant);
       }
 
-      // 3. IDLE state: check for booking intent or delegate general Q&A to Gemini
+      // 3. IDLE state: check for Booking ID status lookup first
+      const lookupBookingId = this.extractBookingIdReference(trimmed);
+      if (lookupBookingId) {
+        if (!this.sheetsConfiguredCheck()) {
+          reply = 'Appointment lookup is not configured right now. Please call +91 9135363590.';
+          variant = 'error';
+        } else {
+          try {
+            const appt = await this.bookingLookupCaller(lookupBookingId);
+            reply = this.formatBookingStatusReply(appt, session.language === 'hi');
+            variant = appt.status === 'Rejected' ? 'error' : 'success';
+          } catch (err) {
+            if (err instanceof SheetsServiceError && err.code === 'BOOKING_NOT_FOUND') {
+              reply =
+                session.language === 'hi'
+                  ? `Booking ID ${lookupBookingId} हमारे रिकॉर्ड में नहीं मिला। कृपया अपना सही Booking ID जांचें या +91 9135363590 पर कॉल करें।`
+                  : `I could not find an appointment with Booking ID ${lookupBookingId}. Please check your booking reference or contact +91 9135363590.`;
+            } else {
+              reply =
+                err instanceof SheetsServiceError
+                  ? err.message
+                  : 'Unable to check your appointment status right now. Please call +91 9135363590.';
+              variant = 'error';
+            }
+          }
+        }
+        this.recordTurn(session, trimmed, reply, variant);
+        await this.sessionStore.saveSession(session);
+        return this.formatResponse(session, reply, variant);
+      }
+
+      if (this.isStatusLookupIntent(trimmed) && !hasBookingStartIntent(trimmed)) {
+        reply =
+          session.language === 'hi'
+            ? 'अपनी अपॉइंटमेंट की ताज़ा स्थिति जानने के लिए कृपया अपना Booking ID (उदाहरण: MMH-XXXXXXXX) लिखें।'
+            : 'Please share your Booking ID (for example: MMH-XXXXXXXX) and I will check the latest status of your appointment.';
+        this.recordTurn(session, trimmed, reply, variant);
+        await this.sessionStore.saveSession(session);
+        return this.formatResponse(session, reply, variant);
+      }
+
+      // 4. IDLE state: check for booking intent or delegate general Q&A to Gemini
       if (hasBookingStartIntent(trimmed)) {
         resetBookingFields(session);
         // If patient included details in the initial booking request, preserve them until consent!
