@@ -243,6 +243,7 @@ function handleCreateAppointment(lock, data) {
 
   const bookingId = "MMH-" + Utilities.getUuid().substring(0, 8).toUpperCase();
   const bookingDate = new Date();
+  const source = String(data.source || "Website AI Chatbot").trim() || "Website AI Chatbot";
 
   sheet.appendRow([
     bookingId,
@@ -252,7 +253,7 @@ function handleCreateAppointment(lock, data) {
     date,
     time,
     "Pending",
-    "Website AI Chatbot"
+    source
   ]);
 
   SpreadsheetApp.flush();

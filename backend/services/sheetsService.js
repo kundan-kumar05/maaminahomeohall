@@ -214,6 +214,10 @@ async function postToAppsScript(bodyWithoutSecrets, fetchImpl = fetch) {
 async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
   const bookingId = generateBookingId();
   const bookingDate = formatIstDateTime();
+  const source =
+    typeof appointment.source === 'string' && appointment.source.trim()
+      ? appointment.source.trim().slice(0, 60)
+      : 'Website AI Chatbot';
 
   const data = await postToAppsScript(
     {
@@ -226,7 +230,7 @@ async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
       preferredDate: appointment.preferredDate,
       preferredTime: appointment.preferredTime,
       status: 'Pending',
-      source: 'Website AI Chatbot',
+      source,
     },
     fetchImpl
   );
@@ -241,7 +245,7 @@ async function submitAppointmentToSheets(appointment, fetchImpl = fetch) {
         ? data.bookingDate.trim()
         : bookingDate,
     status: 'Pending',
-    source: 'Website AI Chatbot',
+    source,
   };
 }
 

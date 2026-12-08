@@ -63,8 +63,16 @@ router.post('/', appointmentRateLimiter, async (req, res) => {
     });
   }
 
+  const source =
+    typeof req.body?.source === 'string' && req.body.source.trim()
+      ? req.body.source.trim().slice(0, 60)
+      : 'Website AI Chatbot';
+
   try {
-    const submission = await submitAppointmentToSheets(validation.data);
+    const submission = await submitAppointmentToSheets({
+      ...validation.data,
+      source,
+    });
     duplicateGuard.commit(lock.keys);
 
     return res.status(201).json({

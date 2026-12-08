@@ -214,3 +214,179 @@
   .modal-actions { flex-direction: column; }
   .modal-actions .btn { width: 100%; justify-content: center; }
 }
+
+/* Booking Workflow Additions */
+.field-hint {
+  font-size: 0.74rem;
+  color: var(--text-light);
+}
+
+.modal-time-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.slots-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-mid);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.slots-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slot-chip {
+  padding: 6px 12px;
+  border-radius: 100px;
+  background: var(--bg);
+  border: 1px solid #d5e0ea;
+  color: var(--text-mid);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: var(--transition);
+}
+
+.slot-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.slot-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+
+.consent-box {
+  background: #f6faf8;
+  border: 1px solid rgba(46, 139, 87, 0.2);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.consent-box.error {
+  border-color: #ef4444;
+  background: #fff5f5;
+}
+
+.consent-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-mid);
+  cursor: pointer;
+}
+
+.consent-label input[type='checkbox'] {
+  margin-top: 3px;
+  accent-color: var(--primary);
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.modal-confirm-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.confirm-heading {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.3rem;
+  color: var(--text-dark);
+}
+
+.confirm-sub {
+  font-size: 0.88rem;
+  color: var(--text-mid);
+  margin-top: -8px;
+}
+
+.confirm-summary-card {
+  background: #f6faf8;
+  border: 1px solid rgba(46, 139, 87, 0.2);
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.confirm-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.88rem;
+  border-bottom: 1px dashed rgba(46, 139, 87, 0.16);
+  padding-bottom: 8px;
+}
+
+.confirm-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.confirm-row span {
+  color: var(--text-light);
+}
+
+.confirm-row strong {
+  color: var(--text-dark);
+  text-align: right;
+}
+
+.modal-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff2f2;
+  color: #b91c1c;
+  border: 1px solid #f5bcbc;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.84rem;
+}
+
+.booking-ref-box {
+  background: #f0faf4;
+  border: 1px solid rgba(46, 139, 87, 0.35);
+  border-radius: 14px;
+  padding: 12px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.booking-ref-box span {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--text-mid);
+  font-weight: 700;
+}
+
+.booking-ref-box strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.25rem;
+  color: var(--primary-dark);
+}
+
+.booking-ref-box small {
+  font-size: 0.76rem;
+  color: var(--primary);
+  font-weight: 600;
+}
