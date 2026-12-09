@@ -43,10 +43,20 @@ app.use(
       }
       return callback(new Error('Not allowed by CORS'));
     },
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Shared-Secret'],
     credentials: true,
   })
 );
 app.use(express.json({ limit: '32kb' }));
+
+app.get('/', (req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'Maa Meena Homeo Hall Backend API',
+    health: '/api/health',
+  });
+});
 
 // Routes
 app.use('/api/contact', contactRoutes);

@@ -137,6 +137,13 @@ test('Admin routes protect /api/admin endpoints and validate login & reschedule 
     assert.equal(meRes.status, 200);
     assert.equal(meRes.body.user.username, 'admin');
 
+    // Root health check responds cleanly for Render/cloud health probes
+    const rootRes = await invokeExpressApp('GET', '/', null, {
+      origin: 'https://www.maameenahomeohall.online',
+    });
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.body.status, 'ok');
+
     // Past reschedule date rejected
     const badResched = await invokeExpressApp(
       'PATCH',

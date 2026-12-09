@@ -111,8 +111,11 @@ const AdminDashboard = () => {
       setLoadingList(true);
       try {
         const res = await fetchAdminAppointments(authToken, 'All');
-        setAppointments(res?.data?.appointments || []);
-        if (res?.data?.counts) {
+        if (!res?.data?.success || !Array.isArray(res?.data?.appointments)) {
+          throw new Error('Unexpected response format from backend appointments API.');
+        }
+        setAppointments(res.data.appointments);
+        if (res.data.counts) {
           setCounts(res.data.counts);
         }
       } catch (err) {
@@ -145,7 +148,12 @@ const AdminDashboard = () => {
     fetchAdminMe(token)
       .then((res) => {
         if (!mounted) return;
-        setAdminUser(res?.data?.user || { username: 'admin' });
+        if (!res?.data?.success || !res?.data?.user) {
+          handleLogout();
+          setLoginError('Backend session verification failed. Check production API configuration.');
+          return;
+        }
+        setAdminUser(res.data.user);
         loadAppointments(token);
       })
       .catch(() => {
